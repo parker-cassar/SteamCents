@@ -1,45 +1,45 @@
-# SteamCents, the public part
+# SteamCents (public)
 
-[steamcents.com](https://steamcents.com) tells you if a Steam game is actually a good price right now. This repo is the part that feeds it: the collector that checks the US price of every app on Steam around the clock and remembers what each one really cost.
+[steamcents.com](https://steamcents.com) checks if a Steam game is a good price right now. This repo is the part that checks prices and stores the history. The site, API, scoring, and server are in a private repo.
 
-The website, the API, the price verdicts and the server setup live in a private repo. What is here is the real code from production with its real history, copied over by a script. How the whole thing fits together is in [ARCHITECTURE.md](ARCHITECTURE.md), and there are live numbers at [steamcents.com/engineering](https://steamcents.com/engineering).
+See [ARCHITECTURE.md](ARCHITECTURE.md) for how it fits together. Live numbers are at [steamcents.com/engineering](https://steamcents.com/engineering).
 
-## How prices are collected
+## How it collects prices
 
-The store API throttles by IP. The usual number is ~200 requests per 5 minutes.
-I batch `appdetails` at 100 appids per call and run 10 req/min to stay under
-that, which is 60k checks an hour. Back off on 429s.
+Steam's store API rate limits by IP. Around 200 requests per 5 minutes is the usual number. This batches `appdetails` at 100 appids and runs at 10 requests per minute to stay under that. It backs off on 429s.
 
-Apps are rechecked on a tier: 2 hours if the price moved in the last two weeks,
-12 hours if it is priced and quiet, 3 days if Steam reports no price at all.
-Never-checked apps go first. Cadences live in `TIER_HOURS` in `steamprice/config.py`.
+Recheck timing:
 
-A row only gets written when the currency, list price, sale price or discount
-differs from the last one. On Dec 30 2026 that was 828,133 rows for 111.6M
-checks, about 99.3% fewer than a snapshot per check, with 0 429s.
+- 2 hours if the price moved in the last two weeks
+- 12 hours if it's priced and quiet
+- 3 days if Steam says there's no price
 
-About a third of the catalog has no price (free games, videos, hardware, most
-DLC). Steam says so with `{"success": true, "data": []}`, which is a real answer
-and not a failed request.
+Never-checked apps go first. The cadences are in `TIER_HOURS` in `steamprice/config.py`.
+
+It only writes a row when the currency, list price, sale price, or discount changes. On Dec 30 2026 that was 828k rows from 111.6M checks. About 99.3% fewer writes, and 0 429s.
+
+About a third of the catalog has no price (free games, videos, hardware, most DLC). Steam returns `{"success": true, "data": []}` for those. That's a real answer, not a failed request.
 
 ## Run it
 
 ```bash
-cp .env.example .env   # add STEAM_WEB_API_KEY
+cp .env.example .env
+# add STEAM_WEB_API_KEY
 docker compose up -d
 pip install -r requirements.txt
 
 python3 -m steamprice.catalog migrate
 python3 -m steamprice.catalog
-python3 -m steamprice.sweep --once   # or drop --once to leave it running
+python3 -m steamprice.sweep --once
+# drop --once to leave it running
 
-python3 -m steamprice.sweep --status   # runs, heartbeat, tiers, parked appids
-python3 -m steamprice.catalog --status # last five syncs and what they changed
+python3 -m steamprice.sweep --status
+python3 -m steamprice.catalog --status
 ```
 
-Get a free Web API key at https://steamcommunity.com/dev/apikey
+Free Web API key: https://steamcommunity.com/dev/apikey
 
-Tests want the Postgres from `docker compose` and make their own database in it:
+Tests use the Postgres from docker compose and make their own database:
 
 ```bash
 PYTHONPATH=. python3 -m pytest -q
@@ -48,13 +48,13 @@ PYTHONPATH=. python3 -m pytest -q
 ## Layout
 
 ```
-steamprice/sweep.py      the loop: claim, fetch, compare, write, reschedule
-steamprice/schedule.py   which tier an app belongs to and when it is due
-steamprice/steam.py      talking to Steam, retries, reading its answers
-steamprice/catalog.py    daily sync of the app list
+steamprice/sweep.py      the loop
+steamprice/schedule.py   which tier an app is in and when it's due
+steamprice/steam.py      talking to Steam
+steamprice/catalog.py    daily app list sync
 steamprice/db.py         connection and migrations
-migrations/              the tables behind it
-tests/                   sweep, schedule, catalog and a recorded Steam answer
+migrations/              the tables
+tests/                   sweep, schedule, catalog, and a recorded Steam answer
 ```
 
-Migrations are numbered with the private repo, so there are gaps here.
+Migrations are numbered against the private repo so there are gaps here.
